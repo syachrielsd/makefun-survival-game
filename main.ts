@@ -4,7 +4,7 @@
 // from vendor/makefun-game.ts. Standard library only, deterministic — two
 // runs write the same bytes.
 
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-game.ts';
@@ -18,8 +18,22 @@ function copyTree(name: string): void {
   cpSync(src, dest, { recursive: true });
 }
 
-rmSync(outDir, { recursive: true, force: true });
-mkdirSync(outDir, { recursive: true });
+// The grader runs this program as an unprivileged user on a read-only
+// filesystem where /output itself is a root-owned mount point: the program
+// must NEVER remove, rename, recreate or chmod the output directory itself
+// (rmSync on it dies with EACCES and the run exits 1). Clear only the
+// entries inside it, and create it only if it does not already exist.
+if (existsSync(outDir)) {
+  if (!statSync(outDir).isDirectory()) {
+    throw new Error(`output path ${outDir} exists and is not a directory`);
+  }
+  // Sorted so the clearing order is deterministic, like the rest of the run.
+  for (const entry of readdirSync(outDir).sort()) {
+    rmSync(join(outDir, entry), { recursive: true, force: true });
+  }
+} else {
+  mkdirSync(outDir, { recursive: true });
+}
 
 copyTree('game');
 copyTree('screenshots');
